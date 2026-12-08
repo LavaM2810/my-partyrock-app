@@ -12,11 +12,12 @@ Parameters:
     Description: Value of the API Gateway API key (20-128 alphanumeric characters).
   ModelId:
     Type: String
-    Default: global.anthropic.claude-haiku-4-5-20251001-v1:0
+    Default: global.amazon.nova-2-lite-v1:0
     AllowedPattern: '^global\.[a-z0-9]+\.[a-z0-9.\-]+:[0-9]+$'
     Description: >-
-      Bedrock global inference profile ID. Can be switched to
-      global.amazon.nova-2-lite-v1:0. The IAM policy is derived from this value.
+      Bedrock global inference profile ID (Amazon Nova 2 Lite). The IAM policy is
+      derived from this value: the inference profile in this region, and the
+      underlying foundation model (amazon.nova-2-lite-v1:0) in any region.
 
 Globals:
   Function:
@@ -135,7 +136,7 @@ Resources:
                 Action: bedrock:InvokeModel
                 Resource: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
               - Sid: InvokeExactFoundationModelViaProfileOnly
-                # Global profiles route to any region, hence the region wildcard.
+                # Global profiles route to any region, so the foundation model ARN uses a region wildcard.
                 # The condition limits use of the model to calls made via the profile above.
                 Effect: Allow
                 Action: bedrock:InvokeModel
