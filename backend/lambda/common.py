@@ -39,6 +39,8 @@ def respond(status, payload):
         "headers": {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+            "Access-Control-Allow-Headers": "Content-Type,x-api-key",
+            "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
             "Vary": "Origin",
             "Cache-Control": "no-store",
         },
@@ -112,6 +114,8 @@ def converse(system_text, messages, max_tokens):
 
 def handle(fn, event, context):
     """Run fn(event) and convert errors into JSON responses."""
+    if (event.get("httpMethod") or "").upper() == "OPTIONS":
+        return respond(200, {})
     try:
         return respond(200, fn(event))
     except ApiError as err:

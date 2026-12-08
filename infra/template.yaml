@@ -180,6 +180,9 @@ Resources:
             RestApiId: !Ref TaskFlowApi
             Path: /generate
             Method: POST
+            # Key is required on POST only, so the OPTIONS preflight needs no key.
+            Auth:
+              ApiKeyRequired: true
 
   ChatFunction:
     Type: AWS::Serverless::Function
@@ -200,18 +203,20 @@ Resources:
             RestApiId: !Ref TaskFlowApi
             Path: /chat
             Method: POST
+            Auth:
+              ApiKeyRequired: true
 
   TaskFlowApi:
     Type: AWS::Serverless::Api
     Properties:
       Name: taskflow-app-api
       StageName: prod
-      Auth:
-        ApiKeyRequired: true
+      # No API-level Auth: a key requirement here would also block the OPTIONS preflight.
       Cors:
+        # Origin is limited to the CloudFront site, per the original requirement.
         AllowOrigin: !Sub "'https://${Distribution.DomainName}'"
         AllowHeaders: "'Content-Type,x-api-key'"
-        AllowMethods: "'POST,OPTIONS'"
+        AllowMethods: "'GET,POST,OPTIONS'"
         MaxAge: 600
       GatewayResponses:
         # Keep CORS headers on gateway-generated errors (403 bad key, 429 throttled, ...)
