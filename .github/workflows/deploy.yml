@@ -15,6 +15,9 @@ concurrency:
 
 env:
   STACK_NAME: taskflow-app
+  # Bedrock model for both Lambdas. Passed to the stack on every deploy so the
+  # parameter cannot keep an older value.
+  MODEL_ID: global.amazon.nova-2-lite-v1:0
   AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-5' }}
 
 jobs:
@@ -81,7 +84,7 @@ jobs:
             --capabilities CAPABILITY_NAMED_IAM \
             --s3-bucket "$SAM_DEPLOY_BUCKET" \
             --s3-prefix "$STACK_NAME" \
-            --parameter-overrides "ApiKeyValue=${API_KEY_VALUE}" \
+            --parameter-overrides "ApiKeyValue=${API_KEY_VALUE}" "ModelId=${MODEL_ID}" \
             --no-confirm-changeset \
             --no-fail-on-empty-changeset
 
