@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://*.amazonaws.com; base-uri 'none'; form-action 'none'">
+<title>TaskFlow: Smart Schedule and Deadline Planner</title>
+<style>
+  :root {
+    --navy: #1b2a5c; --navy-dark: #121d42; --green: #d4f1e0; --green-d: #2f7a55;
+    --lav: #e8e2fa; --lav-d: #5b4b9a; --bg: #f6f7fb; --card: #fff; --text: #1f2540;
+    --muted: #6a7090; --border: #e1e4ef; --danger: #b3261e; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  header { background: var(--navy); color: #fff; padding: 28px 20px; text-align: center; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0; opacity: .85; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; box-shadow: 0 1px 3px rgba(27,42,92,.06); }
+  .card h2 { margin: 0 0 14px; font-size: 1.15rem; color: var(--navy); }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .span-all { grid-column: 1 / -1; }
+  label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
+  label .opt { font-weight: 400; color: var(--muted); }
+  input, select, textarea { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); }
+  textarea { min-height: 80px; resize: vertical; }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline: 3px solid var(--lav); border-color: var(--lav-d); }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 999px; padding: 9px 18px; font-weight: 600; background: var(--lav); color: var(--lav-d); }
+  button:hover:not(:disabled) { filter: brightness(.96); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  button.primary { background: var(--navy); color: #fff; }
+  button.green { background: var(--green); color: var(--green-d); }
+  button.danger { background: #fde8e6; color: var(--danger); }
+  button.small { padding: 5px 12px; font-size: .85rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+  .results { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .result-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .result-head h3 { margin: 0; font-size: 1rem; color: var(--navy); }
+  .out { font-size: .93rem; overflow-wrap: anywhere; }
+  .out:empty::before { content: "Nothing generated yet."; color: var(--muted); }
+  .out h1, .out h2, .out h3, .out h4 { font-size: 1rem; margin: 12px 0 4px; }
+  .out table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto; }
+  .out th, .out td { border: 1px solid var(--border); padding: 4px 8px; }
+  .loading { color: var(--lav-d); font-weight: 600; }
+  .loading::after { content: ""; display: inline-block; width: 12px; height: 12px; margin-left: 8px; border: 2px solid var(--lav); border-top-color: var(--lav-d); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .error { color: var(--danger); background: #fdecea; border-radius: 10px; padding: 8px 12px; }
+  .notice { color: var(--muted); font-size: .85rem; }
+  .stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  .stat { background: var(--lav); border-radius: 12px; padding: 12px; text-align: center; }
+  .stat:nth-child(even) { background: var(--green); }
+  .stat b { display: block; font-size: 1.6rem; color: var(--navy); }
+  .stat span { font-size: .8rem; color: var(--muted); }
+  .bar { height: 14px; background: var(--border); border-radius: 999px; overflow: hidden; margin-top: 12px; }
+  .bar > div { height: 100%; width: 0; background: var(--green-d); transition: width .3s; }
+  .task-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .task-row .t { font-weight: 600; overflow-wrap: anywhere; }
+  .task-row .t.done { text-decoration: line-through; color: var(--muted); }
+  .task-row .m { font-size: .8rem; color: var(--muted); }
+  .task-row .m.late { color: var(--danger); font-weight: 600; }
+  .task-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .task-controls select { width: auto; padding: 5px 8px; font-size: .85rem; }
+  .timer { text-align: center; }
+  .time { font-size: 3.4rem; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+  .modes { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .modes button.active { background: var(--navy); color: #fff; }
+  .timer .actions { justify-content: center; }
+  .two { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  #chat-log { height: 340px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 9px 13px; border-radius: 14px; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--navy); color: #fff; white-space: pre-wrap; }
+  .msg.bot { align-self: flex-start; background: var(--lav); }
+  .msg.bot > :first-child { margin-top: 0; } .msg.bot > :last-child { margin-bottom: 0; }
+  .chat-form { display: flex; gap: 8px; margin-top: 10px; }
+  .chat-form input { flex: 1; }
+  footer { text-align: center; color: var(--muted); font-size: .8rem; padding-bottom: 30px; }
+  @media (max-width: 520px) { .time { font-size: 2.6rem; } .results { grid-template-columns: 1fr; } .msg { max-width: 95%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>TaskFlow: Smart Schedule and Deadline Planner</h1>
+  <p>Plan tasks, deadlines, group projects and focus sessions for students and professionals.</p>
+</header>
+
+<main>
+  <section class="card" aria-labelledby="h-profile">
+    <h2 id="h-profile">1. Your profile</h2>
+    <div class="grid">
+      <div><label for="f-name">Your Name</label><input id="f-name" data-label="Your Name" maxlength="100"></div>
+      <div><label for="f-cat">User Category</label>
+        <select id="f-cat" data-label="User Category">
+          <option>University Student</option><option>Working Professional</option>
+        </select></div>
+      <div><label for="f-field">Field of Study or Job Position</label><input id="f-field" data-label="Field of Study or Job Position" maxlength="150"></div>
+      <div class="span-all"><label for="f-goals">Main Productivity Goals</label><textarea id="f-goals" data-label="Main Productivity Goals" maxlength="1000"></textarea></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-task">
+    <h2 id="h-task">2. Task and deadline</h2>
+    <div class="grid">
+      <div><label for="f-title">Task Title</label><input id="f-title" data-label="Task Title" maxlength="150"></div>
+      <div><label for="f-tcat">Task Category</label>
+        <select id="f-tcat" data-label="Task Category">
+          <option>Assignment</option><option>Project</option><option>Meeting</option>
+          <option>Examination</option><option>Work Project</option><option>Other</option>
+        </select></div>
+      <div><label for="f-prio">Priority Level</label>
+        <select id="f-prio" data-label="Priority Level"><option>Low</option><option selected>Medium</option><option>High</option><option>Urgent</option></select></div>
+      <div><label for="f-status">Current Status</label>
+        <select id="f-status" data-label="Current Status"><option>Not Started</option><option selected>In Progress</option><option>Almost Done</option></select></div>
+      <div><label for="f-due">Due Date</label><input id="f-due" data-label="Due Date" maxlength="100" placeholder="e.g. Wednesday 3pm, 2026-12-16"></div>
+      <div class="span-all"><label for="f-desc">Task Description</label><textarea id="f-desc" data-label="Task Description" maxlength="2000"></textarea></div>
+      <div class="span-all"><label for="f-extra">Additional Instructions <span class="opt">(optional)</span></label><textarea id="f-extra" data-label="Additional Instructions" maxlength="1000"></textarea></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-group">
+    <h2 id="h-group">3. Group project</h2>
+    <div class="grid">
+      <div><label for="f-gtitle">Group Project Title</label><input id="f-gtitle" data-label="Group Project Title" maxlength="150"></div>
+      <div><label for="f-gdl">Group Project Deadline</label><input id="f-gdl" data-label="Group Project Deadline" maxlength="100" placeholder="e.g. Due in 3 weeks, Friday 5pm"></div>
+      <div><label for="f-gn">Number of Members</label><div style="display:flex;gap:10px;align-items:center"><input id="f-gn-range" type="range" min="1" max="12" value="4" aria-label="Number of Members slider"><input id="f-gn" type="number" min="1" max="12" value="4" data-label="Number of Members" style="width:80px"></div></div>
+      <div class="span-all"><label for="f-gdesc">Group Project Description</label><textarea id="f-gdesc" data-label="Group Project Description" maxlength="2000"></textarea></div>
+      <div><label for="f-gmem">Member Names</label><textarea id="f-gmem" data-label="Member Names" placeholder="e.g. Priya, Sam, Jordan, Alex" maxlength="1000"></textarea></div>
+      <div><label for="f-greq">Required Tasks</label><textarea id="f-greq" data-label="Required Tasks" maxlength="2000"></textarea></div>
+      <div><label for="f-gass">Already Assigned Responsibilities <span class="opt">(optional)</span></label><textarea id="f-gass" data-label="Already Assigned Responsibilities" maxlength="2000"></textarea></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-focus">
+    <h2 id="h-focus">4. Focus, log and weekly schedule</h2>
+    <div class="grid">
+      <div class="span-all"><label for="f-focus">Focus Session Task and Available Time</label><input id="f-focus" data-label="Focus Session Task and Available Time" maxlength="300"></div>
+      <div><label for="f-log">Task Log <span class="opt">(optional)</span></label><textarea id="f-log" data-label="Task Log" placeholder="What you did, and how long it took" maxlength="3000"></textarea></div>
+      <div><label for="f-week">Weekly Schedule and Commitments</label><textarea id="f-week" data-label="Weekly Schedule and Commitments" placeholder="Mon 09-12 lectures, Tue ..." maxlength="3000"></textarea></div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="run-all" type="button">Run All</button>
+      <span class="notice">Runs every AI widget below. Widgets with missing required fields are skipped.</span>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-results">
+    <h2 id="h-results" style="color:var(--navy)">AI results</h2>
+    <div class="results" id="results"></div>
+  </section>
+
+  <div class="two">
+    <section class="card" aria-labelledby="h-tasks">
+      <h2 id="h-tasks">My Tasks</h2>
+      <div id="dash">
+        <div class="stats">
+          <div class="stat"><b id="s-total">0</b><span>Total</span></div>
+          <div class="stat"><b id="s-done">0</b><span>Completed</span></div>
+          <div class="stat"><b id="s-pending">0</b><span>Pending</span></div>
+          <div class="stat"><b id="s-prog">0</b><span>In Progress</span></div>
+          <div class="stat"><b id="s-over">0</b><span>Overdue</span></div>
+        </div>
+        <div class="bar" role="progressbar" aria-label="Completed tasks" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bar"><div id="bar-fill"></div></div>
+        <p class="notice" id="bar-text">0% completed</p>
+      </div>
+      <form id="task-form" class="grid" style="margin-top:12px">
+        <div><label for="t-title">Task</label><input id="t-title" maxlength="150" required></div>
+        <div><label for="t-due">Due date</label><input id="t-due" type="date"></div>
+        <div><label for="t-status">Status</label>
+          <select id="t-status"><option>Pending</option><option>In Progress</option><option>Completed</option></select></div>
+        <div class="actions" style="margin:0;align-self:end">
+          <button class="primary" type="submit" id="t-save">Add task</button>
+          <button type="button" id="t-cancel" hidden>Cancel</button>
+        </div>
+      </form>
+      <p class="error" id="store-warn" hidden></p>
+      <div id="task-list" aria-live="polite"></div>
+      <p class="notice">Tasks are saved only in this browser (localStorage).</p>
+    </section>
+
+    <section class="card timer" aria-labelledby="h-pomo">
+      <h2 id="h-pomo">Pomodoro timer</h2>
+      <div class="modes" id="modes">
+        <button type="button" data-mode="focus" data-min="25" class="active">Focus 25</button>
+        <button type="button" data-mode="short" data-min="5">Short break 5</button>
+        <button type="button" data-mode="long" data-min="15">Long break 15</button>
+      </div>
+      <div class="time" id="time" role="timer" aria-live="off">25:00</div>
+      <p class="notice" id="timer-msg">Ready.</p>
+      <div class="actions">
+        <button class="primary" id="p-start" type="button">Start</button>
+        <button id="p-pause" type="button" disabled>Pause</button>
+        <button id="p-reset" type="button">Reset</button>
+      </div>
+      <p class="notice">Focus sessions completed this visit: <b id="p-count">0</b></p>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="h-chat">
+    <h2 id="h-chat">Schedule Assistant Chat</h2>
+    <div id="chat-log" aria-live="polite">
+      <div class="msg bot">Hi, I'm TaskFlow AI! I can help you organize your responsibilities, prioritize tasks, break down big projects, build realistic schedules, and share time management tips. What would you like help with?</div>
+    </div>
+    <form class="chat-form" id="chat-form">
+      <input id="chat-input" maxlength="2000" placeholder="Ask TaskFlow AI to organize, prioritize, or plan your tasks..." aria-label="Message">
+      <button class="primary" id="chat-send" type="submit">Send</button>
+    </form>
+    <p class="notice">The conversation is kept only in this page. Reloading clears it.</p>
+  </section>
+</main>
+<footer>AI output can be wrong. Check dates and details yourself.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" crossorigin="anonymous"></script>
+<script>
+"use strict";
+// Replaced at deploy time by the GitHub Actions workflow.
+const API_URL = "__API_URL__";
+const API_KEY = "__API_KEY__";
+const BASE = API_URL.replace(/\/+$/, "");
+const REQUEST_TIMEOUT_MS = 28000;
+
+const $ = (id) => document.getElementById(id);
+
+/* ------------------------------------------------------------ helpers */
+function todayStr() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+
+function collectInputs() {
+  const v = { "Today": todayStr() };
+  document.querySelectorAll("[data-label]").forEach((el) => {
+    const val = el.value.trim();
+    if (val) v[el.dataset.label] = val;
+  });
+  const summary = tasksSummary();
+  if (summary) v["My Tasks"] = summary;
+  return v;
+}
+
+// Markdown -> sanitized HTML. Raw model output is never assigned to innerHTML.
+if (window.DOMPurify) {
+  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.tagName === "A") { node.setAttribute("target", "_blank"); node.setAttribute("rel", "noopener noreferrer"); }
+  });
+}
+function renderMarkdown(el, text) {
+  if (window.marked && window.DOMPurify) {
+    el.innerHTML = DOMPurify.sanitize(marked.parse(text, { breaks: true }));
+  } else {
+    el.textContent = text; // libraries failed to load: show as plain text
+  }
+}
+
+async function callApi(path, payload) {
+  if (API_URL.indexOf("__") === 0) throw new Error("API is not configured. Deploy with the GitHub Actions workflow.");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": API_KEY },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    throw new Error(e.name === "AbortError" ? "The request timed out. Please try again." : "Network error. Check your connection and try again.");
+  } finally {
+    clearTimeout(timer);
+  }
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* non-JSON body */ }
+  if (!res.ok) {
+    if (data && data.error) throw new Error(data.error);
+    if (res.status === 403) throw new Error("Request was rejected (invalid API key or access denied).");
+    if (res.status === 429) throw new Error("Too many requests. Please wait a moment and try again.");
+    throw new Error("Server error (" + res.status + "). Please try again.");
+  }
+  return data;
+}
+
+/* ---------------------------------------------------------- AI widgets */
+const WIDGETS = [
+  { id: "schedule", title: "Prioritized Schedule", required: ["Task Title", "Due Date"], stage: 1 },
+  { id: "tips", title: "Time Management Tips", required: ["User Category"], stage: 1 },
+  { id: "weekly", title: "Weekly Productivity Timetable", required: ["Weekly Schedule and Commitments"], stage: 1 },
+  { id: "group", title: "Group Project Plan", required: ["Group Project Title", "Group Project Description"], stage: 1 },
+  { id: "pomodoro", title: "Pomodoro Focus Plan", required: ["Focus Session Task and Available Time"], stage: 1 },
+  { id: "reminders", title: "Deadline Reminders", required: ["Task Title", "Due Date"], stage: 2 },
+  { id: "report", title: "Productivity Report", required: ["Your Name", "User Category", "Task Title", "Due Date", "Current Status", "Main Productivity Goals"], stage: 2 },
+];
+const outputs = {};            // widget title -> markdown text (sent to dependent widgets and the chatbot)
+const ui = {};
+
+function buildResultCards() {
+  const wrap = $("results");
+  WIDGETS.forEach((w) => {
+    const card = document.createElement("article");
+    card.className = "card";
+    const head = document.createElement("div");
+    head.className = "result-head";
+    const h = document.createElement("h3");
+    h.textContent = w.title;
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "green small"; btn.textContent = "Run";
+    btn.addEventListener("click", () => runWidget(w));
+    head.append(h, btn);
+    const status = document.createElement("div");
+    status.setAttribute("aria-live", "polite");
+    const out = document.createElement("div");
+    out.className = "out";
+    card.append(head, status, out);
+    wrap.appendChild(card);
+    ui[w.id] = { btn, status, out };
+  });
+}
+
+function setStatus(w, kind, text) {
+  const s = ui[w.id].status;
+  s.className = kind || "";
+  s.textContent = text || "";
+}
+
+async function runWidget(w) {
+  const inputs = collectInputs();
+  Object.keys(outputs).forEach((k) => { inputs[k] = outputs[k]; });
+  const missing = w.required.filter((f) => !inputs[f]);
+  if (missing.length) {
+    setStatus(w, "error", "Please fill in: " + missing.join(", ") + ".");
+    return false;
+  }
+  ui[w.id].btn.disabled = true;
+  setStatus(w, "loading", "Generating");
+  try {
+    const data = await callApi("/generate", { widget: w.id, inputs });
+    renderMarkdown(ui[w.id].out, data.text);
+    outputs[w.title] = data.text;
+    setStatus(w, "", "");
+    return true;
+  } catch (e) {
+    setStatus(w, "error", e.message);
+    return false;
+  } finally {
+    ui[w.id].btn.disabled = false;
+  }
+}
+
+async function runAll() {
+  const btn = $("run-all");
+  btn.disabled = true;
+  btn.textContent = "Running...";
+  try {
+    await Promise.all(WIDGETS.filter((w) => w.stage === 1).map(runWidget));
+    await Promise.all(WIDGETS.filter((w) => w.stage === 2).map(runWidget));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run All";
+  }
+}
+
+/* ------------------------------------------------------------- My Tasks */
+const STORE_KEY = "taskflow.tasks.v1";
+let tasks = [];
+let editingId = null;
+let storageOk = true;
+
+function loadTasks() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+    tasks = Array.isArray(parsed) ? parsed.filter((t) => t && typeof t.title === "string") : [];
+  } catch (e) {
+    tasks = [];
+    storageOk = false;
+  }
+}
+function saveTasks() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(tasks));
+    storageOk = true;
+  } catch (e) {
+    storageOk = false;
+  }
+  const warn = $("store-warn");
+  warn.hidden = storageOk;
+  if (!storageOk) warn.textContent = "Could not save to this browser. Tasks will be lost when you leave the page.";
+}
+function tasksSummary() {
+  return tasks.slice(0, 30).map((t) => "- " + t.title + " (due " + (t.due || "no date") + ", " + t.status + ")").join("\n");
+}
+function isOverdue(t) { return t.status !== "Completed" && t.due && t.due < todayStr(); }
+
+function renderDashboard() {
+  const total = tasks.length;
+  const done = tasks.filter((t) => t.status === "Completed").length;
+  const pending = tasks.filter((t) => t.status === "Pending").length;
+  const prog = tasks.filter((t) => t.status === "In Progress").length;
+  const over = tasks.filter(isOverdue).length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  $("s-total").textContent = total; $("s-done").textContent = done; $("s-pending").textContent = pending;
+  $("s-prog").textContent = prog; $("s-over").textContent = over;
+  $("bar-fill").style.width = pct + "%";
+  $("bar").setAttribute("aria-valuenow", pct);
+  $("bar-text").textContent = pct + "% completed (" + done + " of " + total + ")";
+}
+
+function renderTasks() {
+  const list = $("task-list");
+  list.replaceChildren();
+  if (!tasks.length) {
+    const p = document.createElement("p");
+    p.className = "notice"; p.textContent = "No tasks yet. Add one above.";
+    list.appendChild(p);
+  }
+  tasks.forEach((t) => {
+    const row = document.createElement("div");
+    row.className = "task-row";
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "t" + (t.status === "Completed" ? " done" : "");
+    title.textContent = t.title;
+    const meta = document.createElement("div");
+    const late = isOverdue(t);
+    meta.className = "m" + (late ? " late" : "");
+    meta.textContent = (t.due ? "Due " + t.due : "No due date") + (late ? " (overdue)" : "");
+    info.append(title, meta);
+
+    const ctl = document.createElement("div");
+    ctl.className = "task-controls";
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", "Status for " + t.title);
+    ["Pending", "In Progress", "Completed"].forEach((s) => {
+      const o = document.createElement("option");
+      o.textContent = s; o.selected = s === t.status;
+      sel.appendChild(o);
+    });
+    sel.addEventListener("change", () => { t.status = sel.value; saveTasks(); refreshTasks(); });
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "small"; edit.textContent = "Edit";
+    edit.addEventListener("click", () => startEdit(t));
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "small danger"; del.textContent = "Delete";
+    del.addEventListener("click", () => {
+      if (!confirm("Delete this task?")) return;
+      tasks = tasks.filter((x) => x.id !== t.id);
+      if (editingId === t.id) resetTaskForm();
+      saveTasks(); refreshTasks();
+    });
+    ctl.append(sel, edit, del);
+    row.append(info, ctl);
+    list.appendChild(row);
+  });
+}
+function refreshTasks() { renderTasks(); renderDashboard(); }
+
+function startEdit(t) {
+  editingId = t.id;
+  $("t-title").value = t.title; $("t-due").value = t.due || ""; $("t-status").value = t.status;
+  $("t-save").textContent = "Save changes";
+  $("t-cancel").hidden = false;
+  $("t-title").focus();
+}
+function resetTaskForm() {
+  editingId = null;
+  $("task-form").reset();
+  $("t-save").textContent = "Add task";
+  $("t-cancel").hidden = true;
+}
+$("task-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const title = $("t-title").value.trim();
+  if (!title) return;
+  const due = $("t-due").value, status = $("t-status").value;
+  if (editingId) {
+    const t = tasks.find((x) => x.id === editingId);
+    if (t) { t.title = title; t.due = due; t.status = status; }
+  } else {
+    tasks.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title, due, status });
+  }
+  resetTaskForm();
+  saveTasks(); refreshTasks();
+});
+$("t-cancel").addEventListener("click", resetTaskForm);
+
+/* -------------------------------------------------------- Pomodoro timer */
+const timer = { mode: "focus", total: 25 * 60, left: 25 * 60, endAt: 0, handle: null, focusDone: 0 };
+
+function fmt(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+function drawTimer() { $("time").textContent = fmt(Math.max(0, Math.ceil(timer.left))); }
+function stopTimer() { clearInterval(timer.handle); timer.handle = null; }
+function setTimerButtons(running) {
+  $("p-start").disabled = running;
+  $("p-pause").disabled = !running;
+}
+function tick() {
+  timer.left = Math.round((timer.endAt - Date.now()) / 1000);
+  if (timer.left <= 0) {
+    timer.left = 0; stopTimer(); setTimerButtons(false); drawTimer();
+    if (timer.mode === "focus") { timer.focusDone++; $("p-count").textContent = timer.focusDone; }
+    $("timer-msg").textContent = "Session complete. Choose the next session or press Reset.";
+    return;
+  }
+  drawTimer();
+}
+$("p-start").addEventListener("click", () => {
+  if (timer.left <= 0) timer.left = timer.total;
+  timer.endAt = Date.now() + timer.left * 1000;
+  stopTimer();
+  timer.handle = setInterval(tick, 250);
+  setTimerButtons(true);
+  $("timer-msg").textContent = timer.mode === "focus" ? "Focus time. Stay on one task." : "Break time.";
+});
+$("p-pause").addEventListener("click", () => {
+  tick(); stopTimer(); setTimerButtons(false);
+  $("timer-msg").textContent = "Paused.";
+});
+$("p-reset").addEventListener("click", () => {
+  stopTimer(); timer.left = timer.total; drawTimer(); setTimerButtons(false);
+  $("timer-msg").textContent = "Ready.";
+});
+$("modes").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-mode]");
+  if (!b) return;
+  stopTimer(); setTimerButtons(false);
+  document.querySelectorAll("#modes button").forEach((x) => x.classList.toggle("active", x === b));
+  timer.mode = b.dataset.mode;
+  timer.total = timer.left = Number(b.dataset.min) * 60;
+  drawTimer();
+  $("timer-msg").textContent = "Ready.";
+});
+
+/* ----------------------------------------------------------------- Chat */
+const chatHistory = [];   // [{role, content}] sent with every request; never stored
+let chatBusy = false;
+
+function addBubble(role, text, markdown) {
+  const log = $("chat-log");
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  if (markdown) renderMarkdown(div, text); else div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return div;
+}
+
+$("chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (chatBusy) return;
+  const input = $("chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  chatBusy = true;
+  $("chat-send").disabled = true;
+  addBubble("user", text, false);
+  chatHistory.push({ role: "user", content: text });
+  const pending = addBubble("bot", "Thinking...", false);
+  pending.classList.add("loading");
+  try {
+    const context = collectInputs();
+    Object.keys(outputs).forEach((k) => { context[k] = outputs[k]; });
+    const data = await callApi("/chat", { messages: chatHistory, context });
+    chatHistory.push({ role: "assistant", content: data.reply });
+    pending.classList.remove("loading");
+    pending.textContent = "";
+    renderMarkdown(pending, data.reply);
+  } catch (err) {
+    chatHistory.pop(); // drop the unanswered user turn so roles keep alternating
+    pending.classList.remove("loading");
+    pending.classList.add("error");
+    pending.textContent = err.message;
+  } finally {
+    chatBusy = false;
+    $("chat-send").disabled = false;
+    $("chat-log").scrollTop = $("chat-log").scrollHeight;
+    input.focus();
+  }
+});
+
+/* ----------------------------------------------------------------- init */
+const gnRange = $("f-gn-range"), gnNum = $("f-gn");
+gnRange.addEventListener("input", () => { gnNum.value = gnRange.value; });
+gnNum.addEventListener("input", () => { const n = Math.min(12, Math.max(1, parseInt(gnNum.value, 10) || 1)); gnRange.value = n; });
+buildResultCards();
+$("run-all").addEventListener("click", runAll);
+loadTasks();
+if (!storageOk) { $("store-warn").hidden = false; $("store-warn").textContent = "Saved tasks could not be read from this browser."; }
+refreshTasks();
+drawTimer();
+</script>
+</body>
+</html>

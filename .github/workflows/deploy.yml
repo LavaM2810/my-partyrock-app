@@ -1,0 +1,128 @@
+name: Deploy TaskFlow
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-taskflow-app
+  cancel-in-progress: false
+
+env:
+  STACK_NAME: taskflow-app
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-5' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up SAM
+        uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-5' }}
+
+      - name: Wait for in-progress or ROLLBACK_COMPLETE stack
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 120); do
+            STATUS=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+              --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo "NONE")
+            echo "Stack status: $STATUS"
+            case "$STATUS" in
+              NONE|CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE)
+                exit 0 ;;
+              *_IN_PROGRESS)
+                sleep 20 ;;
+              ROLLBACK_COMPLETE)
+                echo "Stack failed on creation and cannot be updated. Deleting it so it can be recreated."
+                aws cloudformation delete-stack --stack-name "$STACK_NAME"
+                aws cloudformation wait stack-delete-complete --stack-name "$STACK_NAME"
+                exit 0 ;;
+              *)
+                echo "Stack is in state $STATUS. Fix it manually before deploying." >&2
+                exit 1 ;;
+            esac
+          done
+          echo "Timed out waiting for the stack." >&2
+          exit 1
+
+      - name: SAM build
+        run: sam build --template-file infra/template.yaml
+
+      - name: SAM deploy
+        env:
+          API_KEY_VALUE: ${{ secrets.API_KEY_VALUE }}
+          SAM_DEPLOY_BUCKET: ${{ vars.SAM_DEPLOY_BUCKET }}
+        run: |
+          sam deploy \
+            --template-file .aws-sam/build/template.yaml \
+            --stack-name "$STACK_NAME" \
+            --region "$AWS_REGION" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --s3-bucket "$SAM_DEPLOY_BUCKET" \
+            --s3-prefix "$STACK_NAME" \
+            --parameter-overrides "ApiKeyValue=${API_KEY_VALUE}" \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset
+
+      - name: Read stack outputs
+        run: |
+          set -euo pipefail
+          out() {
+            aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
+          }
+          {
+            echo "API_URL=$(out ApiUrl)"
+            echo "FRONTEND_URL=$(out FrontendUrl)"
+            echo "BUCKET=$(out FrontendBucketName)"
+            echo "DISTRIBUTION_ID=$(out DistributionId)"
+          } >> "$GITHUB_ENV"
+
+      - name: Inject API settings into a copy of index.html
+        env:
+          API_KEY_VALUE: ${{ secrets.API_KEY_VALUE }}
+        run: |
+          set +x
+          set -euo pipefail
+          rm -rf dist && mkdir dist
+          cp frontend/index.html dist/index.html
+          # The key is alphanumeric (enforced by the template) and the URL has no '|'.
+          sed -i "s|__API_URL__|${API_URL}|g" dist/index.html
+          sed -i "s|__API_KEY__|${API_KEY_VALUE}|g" dist/index.html
+          if grep -q "__API_URL__\|__API_KEY__" dist/index.html; then
+            echo "Placeholders were not replaced." >&2
+            exit 1
+          fi
+          echo "Placeholders replaced."
+
+      - name: Upload frontend to S3
+        run: aws s3 sync dist/ "s3://${BUCKET}/" --delete --cache-control no-cache
+
+      - name: Invalidate CloudFront cache
+        run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"
+
+      - name: Print URLs
+        run: |
+          echo "Frontend URL: ${FRONTEND_URL}"
+          echo "API URL: ${API_URL}"
